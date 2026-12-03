@@ -39,7 +39,7 @@ println metadata_key + ": " + metadata_key_value
 
 // Perform task based on meatadata values for specified meatadata key
 if (metadata_key_value == metadata_key_value_match) {
-    runObjectClassifier(objectClassifierName)
+    runObjectClassifier(object_classifier_name)
 } else {
     println "Non-matching metadata key value."
     println "Skipped." 
