@@ -47,10 +47,7 @@ if (metadata_key_value == metadata_key_value_match) {
     // === APPLY PIXEL CLASSIFIER ===
     println "Running pixel classifiers for relevant channels..."
     //createAnnotationsFromPixelClassifier("{classifier_name}", minAnnotationArea, minHoleSize)
-    createAnnotationsFromPixelClassifier("tissue_detection_channel_POLQ-555-Second (2)_pixel_depth_16", minAnnotationArea, minHoleSize)
-    createAnnotationsFromPixelClassifier("tissue_detection_channel_PH2AX-555-Cust_pixel_depth_16", minAnnotationArea, minHoleSize)
-    createAnnotationsFromPixelClassifier("tissue_detection_channel_Ki67-647-CST_pixel_depth_16", minAnnotationArea, minHoleSize)
-    createAnnotationsFromPixelClassifier("tissue_detection_channel_DAPI_R05_pixel_depth_16", minAnnotationArea, minHoleSize)
+
 } else {
     println "Non-matching metadata key value."
     println "Skipped."
