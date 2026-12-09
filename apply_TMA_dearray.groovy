@@ -22,7 +22,7 @@ def outputDirectoryName = "<output_directory_name>"
 def outputPrefixOverride = null
 
 // === LIBRARIES ===
-import qupath.lib.images.servers.ome.OMEPyramidWriter
+import qupath.lib.images.writers.ome.OMEPyramidWriter
 
 // === IMAGE AND TMA GRID ===
 def server = getCurrentServer()

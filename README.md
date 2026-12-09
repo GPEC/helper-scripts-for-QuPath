@@ -32,8 +32,8 @@ Set these only to values corresponding to images that should be processed. Revie
 | [apply_object_classifier.groovy](apply_object_classifier.groovy) | Applies a named object classifier to matching project images. |
 | [apply_pixel_classifier.groovy](apply_pixel_classifier.groovy) | Applies a pixel classifier within matching annotations. |
 | [tissue_compartment_segmentation.groovy](tissue_compartment_segmentation.groovy) | Applies a classifier beneath tissue annotations to create compartment annotations. |
-| [verify_object_classifier.groovy](verify_object_classifier.groovy) | Applies an object classifier and reports or compares classification results. |
-| [verify_pixel_classifier.groovy](verify_pixel_classifier.groovy) | Applies a pixel classifier and compares or verifies the resulting objects. |
+| [verify_object_classifier.groovy](verify_object_classifier.groovy) | Compares object-level classification results on detections to human-annotated ground truth annotations. |
+| [verify_pixel_classifier.groovy](verify_pixel_classifier.groovy) | Compares pixel-level classification results on detections to human-annotated ground truth annotations. |
 | [optimal_single_measurement_classifier.groovy](optimal_single_measurement_classifier.groovy) | Finds an optimal threshold for one detection measurement using ground-truth classes. |
 
 ## Tissue detection and areas
@@ -99,5 +99,6 @@ These scripts require the relevant QuPath extension and a compatible model.
 | Script | Description |
 |---|---|
 | [duplicate_image.groovy](duplicate_image.groovy) | Creates duplicate project entries and optionally adds suffixes to their names. |
+| [export_current_image_channel_names_to_csv.groovy](export_current_image_channel_names_to_csv.groovy) | Exports channel names for the currently open image to CSV. |
 | [rename_channel_names.groovy](rename_channel_names.groovy) | Renames channels in matching images. |
 | [rename_metadata_key.groovy](rename_metadata_key.groovy) | Renames a metadata key while preserving its value. |
