@@ -238,7 +238,7 @@ def imagePlane = ImagePlane.getDefaultPlane()
 def sampleClassPrefix = "Area fraction ${densityMapName}"
 def nonObjectSamplesClassName = "${annotationClassName} negative area"
 def objectSamplesClassName = "${annotationClassName} positive area"
-def markerPrefix = "${densityMapName} point sample: "
+def markerPrefix = "Point sample: "
 
 def generatedAnnotations = []
 if (!nonObjectSamplePoints.isEmpty()) {
