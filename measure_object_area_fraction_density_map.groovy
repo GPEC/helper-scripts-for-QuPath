@@ -6,9 +6,9 @@
  *   - An open project with an image calibrated in microns and object area annotations.
  *
  * Before running:
- *   - Set annotationClassName, densityMapName, radiusMicrons, and sampleSpacingMicrons.
+ *   - Set the metadata filter, annotationClassName, radiusMicrons, and sampleSpacingMicrons.
  *   - Optionally set samplingAreaClassName to restrict sampling to an annotation class, such as a TMA core.
- *   - Set overwriteExistingDensityMap to true to replace a map with the same name.
+ *   - The saved density map is named after the current image; set overwriteExistingDensityMap to true to replace it.
  *
  * Run:
  *   Run from QuPath's Script Editor with the target image open.
@@ -23,8 +23,11 @@
  */
 
 // === PARAMETERS ===
+// Set both to null to process all images; otherwise only an exact metadata-value match is processed.
+def metadata_key = null
+def metadata_key_value_match = null
+
 def annotationClassName = "<object_annotation_class>"
-def densityMapName = "Object area fraction"
 
 // Density map radius and lattice spacing, in microns.
 double radiusMicrons = 50.0
@@ -60,6 +63,7 @@ import qupath.lib.analysis.heatmaps.ColorModels
 import qupath.lib.analysis.heatmaps.DensityMaps
 import qupath.lib.analysis.heatmaps.DensityMaps.DensityMapType
 import qupath.lib.color.ColorMaps
+import qupath.lib.common.GeneralTools
 import qupath.lib.geom.Point2
 import qupath.lib.objects.PathObjectFilter
 import qupath.lib.objects.PathObjectPredicates
@@ -72,6 +76,23 @@ import qupath.lib.roi.ROIs
 if (getProject() == null) {
     throw new IllegalStateException("Open a QuPath project before running this script.")
 }
+
+def server = getCurrentServer()
+def imageName = GeneralTools.stripExtension(server.getMetadata().getName())
+println "Processing: ${imageName}"
+
+def entry = getProjectEntry()
+def metadata_key_value = entry.getMetadataValue(metadata_key)
+println "${metadata_key}: ${metadata_key_value}"
+if (metadata_key_value != metadata_key_value_match) {
+    println "Non-matching metadata key value."
+    println "Skipped."
+    return
+}
+
+def densityMapName = imageName
+println "Density map name: ${densityMapName}"
+
 if (annotationClassName == null || annotationClassName.trim().isEmpty() ||
         annotationClassName.startsWith("<")) {
     throw new IllegalArgumentException("Set annotationClassName to the object annotation class.")
@@ -110,7 +131,6 @@ if (resourceManager.contains(densityMapName) && !overwriteExistingDensityMap) {
     )
 }
 
-def server = getCurrentServer()
 def calibration = server.getPixelCalibration()
 double pixelWidthMicrons = calibration.getPixelWidthMicrons()
 double pixelHeightMicrons = calibration.getPixelHeightMicrons()
@@ -343,3 +363,4 @@ println "Sample points: ${totalSamplePoints}"
 println "Points within object annotations: ${objectSamplePoints.size()}"
 println "Use the '${annotationClassName} area fraction (%)' channel for the target fraction; the Counts channel includes both sample classes."
 println "Generated point annotations are retained in the hierarchy and must remain for the saved map to regenerate."
+println "Processed: ${imageName}"
