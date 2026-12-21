@@ -15,8 +15,11 @@
  *
  * Effects:
  *   Adds up to two multipoint annotations to the image and saves a reusable density-map resource in the project.
- *   The density channel is reported as percent (0-100); divide by 100 for area fraction.
+ *   The named target channel reports target samples as a percent (0-100) of all sampled points; divide by 100 for area fraction.
+ *   QuPath also provides a Counts channel for all samples matching the main filter, including target and non-target points.
  *   The generated annotations must remain in the project for the saved map to regenerate.
+ *   The saved resource is a map definition, not a precomputed heatmap image; create the map from the
+ *   Density maps workflow to view its values.
  */
 
 // === PARAMETERS ===
@@ -188,11 +191,10 @@ if (totalSamplePoints == 0) {
 }
 
 def imagePlane = ImagePlane.getDefaultPlane()
-def mapToken = densityMapName.replaceAll("[^A-Za-z0-9._-]", "_") +
-        "_" + Integer.toHexString(densityMapName.hashCode())
-def nonObjectSamplesClassName = "__ObjectAreaFraction_${mapToken}_NonObjectSamples"
-def objectSamplesClassName = "__ObjectAreaFraction_${mapToken}_ObjectSamples"
-def markerPrefix = "__ObjectAreaFractionSamples__${mapToken}__"
+def sampleClassPrefix = "Area fraction ${densityMapName}"
+def nonObjectSamplesClassName = "${sampleClassPrefix} - non-object samples"
+def objectSamplesClassName = "${sampleClassPrefix} - object samples"
+def markerPrefix = "__AreaFractionSamples__${densityMapName}__"
 
 def generatedAnnotations = []
 if (!nonObjectSamplePoints.isEmpty()) {
@@ -245,4 +247,5 @@ println "Radius: ${radiusMicrons} microns"
 println "Sample grid spacing: ${sampleSpacingMicrons} microns"
 println "Sample points: ${totalSamplePoints}"
 println "Points within object annotations: ${objectSamplePoints.size()}"
+println "Use the '${annotationClassName} area fraction (%)' channel for the target fraction; the Counts channel includes both sample classes."
 println "Generated point annotations are retained in the hierarchy and must remain for the saved map to regenerate."
