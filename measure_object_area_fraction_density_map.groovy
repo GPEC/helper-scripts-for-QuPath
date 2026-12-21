@@ -53,7 +53,7 @@ def samplingAreaClassName = null
 def overwriteExistingDensityMap = false
 
 // Prevent unexpectedly large point ROIs when this is run on a whole-slide image.
-long maxGridPoints = 9999999
+long maxGridPoints = 99999999
 
 // === LIBRARIES ===
 import org.locationtech.jts.geom.Coordinate
