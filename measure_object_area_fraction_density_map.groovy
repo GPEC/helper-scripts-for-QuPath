@@ -30,6 +30,17 @@ def densityMapName = "Object area fraction"
 double radiusMicrons = 50.0
 double sampleSpacingMicrons = 5.0
 
+// Display settings for the target-percentage channel and its counts-based opacity.
+def colorMapName = "Inferno"
+double densityMinDisplay = 0.0
+// Set to null to scan the generated map and use its maximum target-percentage value.
+// This computes all density-map tiles and can take time on large images.
+Double densityMaxDisplay = null
+double densityGamma = 1.0
+double alphaMinDisplay = 1.0e-6
+double alphaMaxDisplay = 7569.0
+double alphaGamma = 1.0
+
 // Optional class defining the region where the regular sample grid is placed.
 // Set to null to use the full image bounds.
 def samplingAreaClassName = null
@@ -45,8 +56,10 @@ import org.locationtech.jts.geom.Coordinate
 import org.locationtech.jts.geom.GeometryFactory
 import org.locationtech.jts.geom.prep.PreparedGeometryFactory
 import org.locationtech.jts.operation.union.UnaryUnionOp
+import qupath.lib.analysis.heatmaps.ColorModels
 import qupath.lib.analysis.heatmaps.DensityMaps
 import qupath.lib.analysis.heatmaps.DensityMaps.DensityMapType
+import qupath.lib.color.ColorMaps
 import qupath.lib.geom.Point2
 import qupath.lib.objects.PathObjectFilter
 import qupath.lib.objects.PathObjectPredicates
@@ -69,6 +82,16 @@ if (densityMapName == null || densityMapName.trim().isEmpty()) {
 if (!Double.isFinite(radiusMicrons) || radiusMicrons <= 0 ||
         !Double.isFinite(sampleSpacingMicrons) || sampleSpacingMicrons <= 0) {
     throw new IllegalArgumentException("radiusMicrons and sampleSpacingMicrons must be positive finite values.")
+}
+if (colorMapName == null || !ColorMaps.getColorMaps().containsKey(colorMapName) ||
+        !Double.isFinite(densityMinDisplay) ||
+        (densityMaxDisplay != null &&
+                (!Double.isFinite(densityMaxDisplay) || densityMaxDisplay <= densityMinDisplay)) ||
+        !Double.isFinite(densityGamma) || densityGamma <= 0 ||
+        !Double.isFinite(alphaMinDisplay) || !Double.isFinite(alphaMaxDisplay) ||
+        alphaMaxDisplay <= alphaMinDisplay ||
+        !Double.isFinite(alphaGamma) || alphaGamma < 0) {
+    throw new IllegalArgumentException("Invalid density color-model settings.")
 }
 if (maxGridPoints <= 0) {
     throw new IllegalArgumentException("maxGridPoints must be positive.")
@@ -234,10 +257,79 @@ def objectObjectFilter = PathObjectPredicates.filter(PathObjectFilter.ANNOTATION
         .and(PathObjectPredicates.filter(PathObjectFilter.ROI_POINT))
         .and(PathObjectPredicates.exactClassification(PathClass.fromString(objectSamplesClassName)))
 
-def densityMap = DensityMaps.builder(mainObjectFilter)
+def densityMapBuilder = DensityMaps.builder(mainObjectFilter)
         .type(DensityMapType.PERCENT)
         .radius(radiusMicrons)
         .addDensities(annotationClassName + " area fraction (%)", objectObjectFilter)
+
+double resolvedDensityMaxDisplay
+if (densityMaxDisplay == null) {
+    def densityServer = densityMapBuilder.buildServer(getCurrentImageData())
+    double maximumDensity = Double.NEGATIVE_INFINITY
+    try {
+        def tileRequests = densityServer.getTileRequestManager().getTileRequestsForLevel(0)
+        if (tileRequests.isEmpty()) {
+            throw new IllegalStateException("The generated density map contains no tiles.")
+        }
+        tileRequests.each { tileRequest ->
+            def tile = densityServer.readRegion(tileRequest.getRegionRequest())
+            if (tile == null) {
+                throw new IllegalStateException(
+                        "Could not read a density-map tile while calculating its maximum display value."
+                )
+            }
+            def raster = tile.getRaster()
+            if (raster.getNumBands() < 1) {
+                throw new IllegalStateException("The generated density map has no target-density channel.")
+            }
+            for (int y = 0; y < raster.getHeight(); y++) {
+                for (int x = 0; x < raster.getWidth(); x++) {
+                    double value = raster.getSampleDouble(x, y, 0)
+                    if (Double.isFinite(value))
+                        maximumDensity = Math.max(maximumDensity, value)
+                }
+            }
+        }
+    } finally {
+        densityServer.close()
+    }
+
+    if (!Double.isFinite(maximumDensity)) {
+        throw new IllegalStateException(
+                "The target-density channel contains no finite values; cannot determine densityMaxDisplay."
+        )
+    }
+    if (maximumDensity <= densityMinDisplay) {
+        throw new IllegalStateException(
+                "The maximum target density (${maximumDensity}) must exceed densityMinDisplay " +
+                "(${densityMinDisplay}); set densityMaxDisplay manually or check the sample annotations."
+        )
+    }
+    resolvedDensityMaxDisplay = maximumDensity
+    println "Automatically determined densityMaxDisplay: ${resolvedDensityMaxDisplay}"
+} else {
+    resolvedDensityMaxDisplay = densityMaxDisplay
+}
+
+def colorModelBuilder = ColorModels.createColorModelBuilder(
+        ColorModels.createBand(
+                colorMapName,
+                0,
+                densityMinDisplay,
+                resolvedDensityMaxDisplay,
+                densityGamma
+        ),
+        ColorModels.createBand(
+                null,
+                1,
+                alphaMinDisplay,
+                alphaMaxDisplay,
+                alphaGamma
+        )
+)
+
+def densityMap = DensityMaps.builder(densityMapBuilder)
+        .colorModel(colorModelBuilder)
 
 resourceManager.put(densityMapName, densityMap)
 
@@ -245,6 +337,8 @@ println "Saved native QuPath density map: ${densityMapName}"
 println "Target annotation class: ${annotationClassName}"
 println "Radius: ${radiusMicrons} microns"
 println "Sample grid spacing: ${sampleSpacingMicrons} microns"
+println "Color map: ${colorMapName}, target range: ${densityMinDisplay}-${resolvedDensityMaxDisplay}%"
+println "Counts-based opacity range: ${alphaMinDisplay}-${alphaMaxDisplay}"
 println "Sample points: ${totalSamplePoints}"
 println "Points within object annotations: ${objectSamplePoints.size()}"
 println "Use the '${annotationClassName} area fraction (%)' channel for the target fraction; the Counts channel includes both sample classes."
