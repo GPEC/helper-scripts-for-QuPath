@@ -1,0 +1,248 @@
+/*
+ * Create a QuPath-native density map estimating local object area fraction.
+ *
+ * Requirements:
+ *   - Uses APIs available in QuPath v0.7.0.
+ *   - An open project with an image calibrated in microns and object area annotations.
+ *
+ * Before running:
+ *   - Set annotationClassName, densityMapName, radiusMicrons, and sampleSpacingMicrons.
+ *   - Optionally set samplingAreaClassName to restrict sampling to an annotation class, such as a TMA core.
+ *   - Set overwriteExistingDensityMap to true to replace a map with the same name.
+ *
+ * Run:
+ *   Run from QuPath's Script Editor with the target image open.
+ *
+ * Effects:
+ *   Adds up to two multipoint annotations to the image and saves a reusable density-map resource in the project.
+ *   The density channel is reported as percent (0-100); divide by 100 for area fraction.
+ *   The generated annotations must remain in the project for the saved map to regenerate.
+ */
+
+// === PARAMETERS ===
+def annotationClassName = "<object_annotation_class>"
+def densityMapName = "Object area fraction"
+
+// Density map radius and lattice spacing, in microns.
+double radiusMicrons = 50.0
+double sampleSpacingMicrons = 5.0
+
+// Optional class defining the region where the regular sample grid is placed.
+// Set to null to use the full image bounds.
+def samplingAreaClassName = null
+
+// Set true only when intentionally replacing an existing project density map of this name.
+def overwriteExistingDensityMap = false
+
+// Prevent unexpectedly large point ROIs when this is run on a whole-slide image.
+long maxGridPoints = 500000
+
+// === LIBRARIES ===
+import org.locationtech.jts.geom.Coordinate
+import org.locationtech.jts.geom.GeometryFactory
+import org.locationtech.jts.geom.prep.PreparedGeometryFactory
+import org.locationtech.jts.operation.union.UnaryUnionOp
+import qupath.lib.analysis.heatmaps.DensityMaps
+import qupath.lib.analysis.heatmaps.DensityMaps.DensityMapType
+import qupath.lib.geom.Point2
+import qupath.lib.objects.PathObjectFilter
+import qupath.lib.objects.PathObjectPredicates
+import qupath.lib.objects.PathObjects
+import qupath.lib.objects.classes.PathClass
+import qupath.lib.regions.ImagePlane
+import qupath.lib.roi.ROIs
+
+// === VALIDATION ===
+if (getProject() == null) {
+    throw new IllegalStateException("Open a QuPath project before running this script.")
+}
+if (annotationClassName == null || annotationClassName.trim().isEmpty() ||
+        annotationClassName.startsWith("<")) {
+    throw new IllegalArgumentException("Set annotationClassName to the object annotation class.")
+}
+if (densityMapName == null || densityMapName.trim().isEmpty()) {
+    throw new IllegalArgumentException("densityMapName cannot be empty.")
+}
+if (!Double.isFinite(radiusMicrons) || radiusMicrons <= 0 ||
+        !Double.isFinite(sampleSpacingMicrons) || sampleSpacingMicrons <= 0) {
+    throw new IllegalArgumentException("radiusMicrons and sampleSpacingMicrons must be positive finite values.")
+}
+if (maxGridPoints <= 0) {
+    throw new IllegalArgumentException("maxGridPoints must be positive.")
+}
+
+def project = getProject()
+def resourceManager = project.getResources(
+        DensityMaps.PROJECT_LOCATION,
+        DensityMaps.DensityMapBuilder.class,
+        "json"
+)
+if (resourceManager.contains(densityMapName) && !overwriteExistingDensityMap) {
+    throw new IllegalStateException(
+            "A density map named '${densityMapName}' already exists. Choose another name or set " +
+            "overwriteExistingDensityMap = true."
+    )
+}
+
+def server = getCurrentServer()
+def calibration = server.getPixelCalibration()
+double pixelWidthMicrons = calibration.getPixelWidthMicrons()
+double pixelHeightMicrons = calibration.getPixelHeightMicrons()
+if (!Double.isFinite(pixelWidthMicrons) || pixelWidthMicrons <= 0 ||
+        !Double.isFinite(pixelHeightMicrons) || pixelHeightMicrons <= 0) {
+    throw new IllegalStateException("Valid pixel calibration in microns is required.")
+}
+
+// === ANNOTATION GEOMETRY ===
+def annotations = getAnnotationObjects()
+def targetAnnotations = annotations.findAll {
+    it.getPathClass()?.getName() == annotationClassName &&
+            it.getROI() != null && it.getROI().isArea()
+}
+if (targetAnnotations.isEmpty()) {
+    throw new IllegalStateException("No area annotations found with class '${annotationClassName}'.")
+}
+
+def unionGeometries = { objects, label ->
+    def geometries = objects.collect { it.getROI().getGeometry() }.findAll { it != null && !it.isEmpty() }
+    if (geometries.isEmpty()) {
+        throw new IllegalStateException("No usable area geometry found for ${label}.")
+    }
+    UnaryUnionOp.union(geometries)
+}
+
+def objectGeometry = unionGeometries(targetAnnotations, "class '${annotationClassName}'")
+def preparedFactory = new PreparedGeometryFactory()
+def preparedObject = preparedFactory.create(objectGeometry)
+
+def samplingAnnotations = []
+if (samplingAreaClassName != null) {
+    samplingAnnotations = annotations.findAll {
+        it.getPathClass()?.getName() == samplingAreaClassName &&
+                it.getROI() != null && it.getROI().isArea()
+    }
+    if (samplingAnnotations.isEmpty()) {
+        throw new IllegalStateException("No area annotations found with sampling class '${samplingAreaClassName}'.")
+    }
+}
+
+def samplingGeometry = samplingAnnotations.isEmpty() ? null :
+        unionGeometries(samplingAnnotations, "sampling class '${samplingAreaClassName}'")
+def defaultPlane = ImagePlane.getDefaultPlane()
+def offPlaneAnnotations = (targetAnnotations + samplingAnnotations).findAll {
+    !defaultPlane.equals(it.getROI().getImagePlane())
+}
+if (!offPlaneAnnotations.isEmpty()) {
+    throw new IllegalStateException(
+            "This density-map script supports annotations on the default 2D image plane only."
+    )
+}
+def preparedSamplingArea = samplingGeometry == null ? null : preparedFactory.create(samplingGeometry)
+def envelope = samplingGeometry == null ? null : samplingGeometry.getEnvelopeInternal()
+
+double minX = samplingGeometry == null ? 0.0 : envelope.getMinX()
+double minY = samplingGeometry == null ? 0.0 : envelope.getMinY()
+double maxX = samplingGeometry == null ? server.getWidth() : envelope.getMaxX()
+double maxY = samplingGeometry == null ? server.getHeight() : envelope.getMaxY()
+double spacingPixelsX = sampleSpacingMicrons / pixelWidthMicrons
+double spacingPixelsY = sampleSpacingMicrons / pixelHeightMicrons
+long countX = (long)Math.ceil((maxX - minX) / spacingPixelsX)
+long countY = (long)Math.ceil((maxY - minY) / spacingPixelsY)
+
+if (countX <= 0 || countY <= 0) {
+    throw new IllegalStateException("The selected sampling area has no usable extent.")
+}
+if (countX > maxGridPoints || countY > maxGridPoints ||
+        countX > maxGridPoints / countY) {
+    throw new IllegalStateException(
+            "The sampling grid would exceed maxGridPoints (${countX} x ${countY} candidate points). " +
+            "Restrict the sampling area, increase sampleSpacingMicrons, or raise maxGridPoints deliberately."
+    )
+}
+
+// === CREATE A REGULAR POINT SAMPLE ===
+def geometryFactory = new GeometryFactory()
+def nonObjectSamplePoints = new ArrayList<Point2>()
+def objectSamplePoints = new ArrayList<Point2>()
+
+for (long row = 0; row < countY; row++) {
+    double y = minY + (row + 0.5) * spacingPixelsY
+    for (long column = 0; column < countX; column++) {
+        double x = minX + (column + 0.5) * spacingPixelsX
+        def pointGeometry = geometryFactory.createPoint(new Coordinate(x, y))
+
+        if (preparedSamplingArea != null && !preparedSamplingArea.covers(pointGeometry))
+            continue
+
+        def point = new Point2(x, y)
+        if (preparedObject.covers(pointGeometry))
+            objectSamplePoints.add(point)
+        else
+            nonObjectSamplePoints.add(point)
+    }
+}
+
+long totalSamplePoints = nonObjectSamplePoints.size() + objectSamplePoints.size()
+if (totalSamplePoints == 0) {
+    throw new IllegalStateException("No sample points fell inside the selected sampling area.")
+}
+
+def imagePlane = ImagePlane.getDefaultPlane()
+def mapToken = densityMapName.replaceAll("[^A-Za-z0-9._-]", "_") +
+        "_" + Integer.toHexString(densityMapName.hashCode())
+def nonObjectSamplesClassName = "__ObjectAreaFraction_${mapToken}_NonObjectSamples"
+def objectSamplesClassName = "__ObjectAreaFraction_${mapToken}_ObjectSamples"
+def markerPrefix = "__ObjectAreaFractionSamples__${mapToken}__"
+
+def generatedAnnotations = []
+if (!nonObjectSamplePoints.isEmpty()) {
+    def nonObjectSamples = PathObjects.createAnnotationObject(
+            ROIs.createPointsROI(nonObjectSamplePoints, imagePlane),
+            PathClass.fromString(nonObjectSamplesClassName)
+    )
+    nonObjectSamples.setName(markerPrefix + "other")
+    generatedAnnotations.add(nonObjectSamples)
+}
+if (!objectSamplePoints.isEmpty()) {
+    def objectSamples = PathObjects.createAnnotationObject(
+            ROIs.createPointsROI(objectSamplePoints, imagePlane),
+            PathClass.fromString(objectSamplesClassName)
+    )
+    objectSamples.setName(markerPrefix + "object")
+    generatedAnnotations.add(objectSamples)
+}
+
+// Replace only annotations previously generated by this script for this map name.
+def previousGeneratedAnnotations = annotations.findAll {
+    it.getName() == markerPrefix + "other" || it.getName() == markerPrefix + "object"
+}
+if (!previousGeneratedAnnotations.isEmpty()) {
+    removeObjects(previousGeneratedAnnotations, true)
+}
+addObjects(generatedAnnotations)
+
+// === SAVE THE NATIVE DENSITY MAP RESOURCE ===
+def mainObjectFilter = PathObjectPredicates.filter(PathObjectFilter.ANNOTATIONS)
+        .and(PathObjectPredicates.filter(PathObjectFilter.ROI_POINT))
+        .and(PathObjectPredicates.exactClassification(
+                PathClass.fromString(nonObjectSamplesClassName),
+                PathClass.fromString(objectSamplesClassName)
+        ))
+def objectObjectFilter = PathObjectPredicates.filter(PathObjectFilter.ANNOTATIONS)
+        .and(PathObjectPredicates.filter(PathObjectFilter.ROI_POINT))
+        .and(PathObjectPredicates.exactClassification(PathClass.fromString(objectSamplesClassName)))
+
+def densityMap = DensityMaps.builder(mainObjectFilter)
+        .type(DensityMapType.PERCENT)
+        .radius(radiusMicrons)
+        .addDensities(annotationClassName + " area fraction (%)", objectObjectFilter)
+
+resourceManager.put(densityMapName, densityMap)
+
+println "Saved native QuPath density map: ${densityMapName}"
+println "Target annotation class: ${annotationClassName}"
+println "Radius: ${radiusMicrons} microns"
+println "Sample grid spacing: ${sampleSpacingMicrons} microns"
+println "Sample points: ${totalSamplePoints}"
+println "Points within object annotations: ${objectSamplePoints.size()}"
+println "Generated point annotations are retained in the hierarchy and must remain for the saved map to regenerate."

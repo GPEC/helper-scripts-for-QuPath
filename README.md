@@ -79,6 +79,9 @@ These scripts require the relevant QuPath extension and a compatible model.
 | [measure_annotation_intensity_features.groovy](measure_annotation_intensity_features.groovy) | Measures intensity features for selected annotations. |
 | [measure_detection_intensity_features.groovy](measure_detection_intensity_features.groovy) | Measures intensity features for detections. |
 | [measure_annotation_channel_intensity_binned.groovy](measure_annotation_channel_intensity_binned.groovy) | Measures binned channel intensity values for annotations. |
+| [nerve_area_fraction_density_map.groovy](nerve_area_fraction_density_map.groovy) | Creates and saves a native density map estimating local area fraction from area annotations using a regular point-sampling grid. |
+
+The area-fraction density map is an approximation controlled by its sample-grid spacing. It adds up to two multipoint annotations to the image; retain them and save the project so the saved density map can be regenerated.
 
 ## Import and export
 
