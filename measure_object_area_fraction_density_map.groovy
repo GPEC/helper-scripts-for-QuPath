@@ -38,7 +38,7 @@ def samplingAreaClassName = null
 def overwriteExistingDensityMap = false
 
 // Prevent unexpectedly large point ROIs when this is run on a whole-slide image.
-long maxGridPoints = 500000
+long maxGridPoints = 9999999
 
 // === LIBRARIES ===
 import org.locationtech.jts.geom.Coordinate
@@ -192,9 +192,9 @@ if (totalSamplePoints == 0) {
 
 def imagePlane = ImagePlane.getDefaultPlane()
 def sampleClassPrefix = "Area fraction ${densityMapName}"
-def nonObjectSamplesClassName = "${sampleClassPrefix} - non-object samples"
-def objectSamplesClassName = "${sampleClassPrefix} - object samples"
-def markerPrefix = "__AreaFractionSamples__${densityMapName}__"
+def nonObjectSamplesClassName = "${annotationClassName} negative area"
+def objectSamplesClassName = "${annotationClassName} positive area"
+def markerPrefix = "${densityMapName} point sample: "
 
 def generatedAnnotations = []
 if (!nonObjectSamplePoints.isEmpty()) {
