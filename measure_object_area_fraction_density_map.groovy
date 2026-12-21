@@ -27,6 +27,7 @@
 def metadata_key = null
 def metadata_key_value_match = null
 
+// Name of the annotation class to sample within
 def annotationClassName = "<object_annotation_class>"
 
 // Density map radius and lattice spacing, in microns.
