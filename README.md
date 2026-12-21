@@ -31,6 +31,7 @@ Set these only to values corresponding to images that should be processed. Revie
 |---|---|
 | [apply_object_classifier.groovy](apply_object_classifier.groovy) | Applies a named object classifier to matching project images. |
 | [apply_pixel_classifier.groovy](apply_pixel_classifier.groovy) | Applies a pixel classifier within matching annotations. |
+| [apply_density_map_threshold.groovy](apply_density_map_threshold.groovy) | Applies a configured threshold to a saved density map named after the current image. |
 | [tissue_compartment_segmentation.groovy](tissue_compartment_segmentation.groovy) | Applies a classifier beneath tissue annotations to create compartment annotations. |
 | [verify_object_classifier.groovy](verify_object_classifier.groovy) | Compares object-level classification results on detections to human-annotated ground truth annotations. |
 | [verify_pixel_classifier.groovy](verify_pixel_classifier.groovy) | Compares pixel-level classification results on detections to human-annotated ground truth annotations. |
